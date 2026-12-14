@@ -23,6 +23,7 @@ package uuid
 
 import (
 	"bytes"
+	"encoding"
 	"regexp"
 	"strings"
 	"testing"
@@ -240,6 +241,32 @@ func TestUnmarshalTextParseErrors(t *testing.T) {
 	}
 }
 
+func TestAppend(t *testing.T) {
+	var text encoding.TextAppender = codecTestUUID
+	var binary encoding.BinaryAppender = codecTestUUID
+	for _, tc := range []struct {
+		name   string
+		encode func([]byte) ([]byte, error)
+		want   []byte
+	}{
+		{"Text", text.AppendText, []byte(codecTestUUID.String())},
+		{"Binary", binary.AppendBinary, codecTestData},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, dst := range [][]byte{nil, []byte("id="), make([]byte, 3, 3+len(tc.want))} {
+				want := append(bytes.Clone(dst), tc.want...)
+				got, err := tc.encode(dst)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, want) {
+					t.Fatalf("got %x, want %x", got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestMarshalBinary(t *testing.T) {
 	got, err := codecTestUUID.MarshalBinary()
 	if err != nil {
@@ -392,6 +419,13 @@ func BenchmarkUnmarshalText(b *testing.B) {
 			_ = u.UnmarshalText(text)
 		}
 	})
+}
+
+func BenchmarkAppendText(b *testing.B) {
+	buf := make([]byte, 0, 36)
+	for b.Loop() {
+		buf, _ = codecTestUUID.AppendText(buf[:0])
+	}
 }
 
 func BenchmarkMarshalBinary(b *testing.B) {
