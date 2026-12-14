@@ -183,6 +183,13 @@ type Gen struct {
 	clockSequence uint16
 	hardwareAddr  [6]byte
 
+	// clockSequenceErr and hardwareAddrErr persist an initialization failure
+	// across calls. sync.Once runs its callback only once, so a local error
+	// variable would be forgotten on later calls and a failed generator would
+	// silently start producing zeroed, colliding UUIDs.
+	clockSequenceErr error
+	hardwareAddrErr  error
+
 	// V7 keeps its own counter state, separate from the V1/V6 clock sequence:
 	// the two measure time in different units and the counters have different
 	// usable widths.
@@ -585,16 +592,15 @@ func (g *Gen) seedV7Counter() (uint16, error) {
 // intervals since 00:00:00.00, 15 October 1582 (the date of Gregorian reform to
 // the Christian calendar).
 func (g *Gen) getClockSequence(atTime time.Time) (uint64, uint16, error) {
-	var err error
 	g.clockSequenceOnce.Do(func() {
 		buf := make([]byte, 2)
-		if _, err = io.ReadFull(g.rand, buf); err != nil {
+		if _, g.clockSequenceErr = io.ReadFull(g.rand, buf); g.clockSequenceErr != nil {
 			return
 		}
 		g.clockSequence = binary.BigEndian.Uint16(buf)
 	})
-	if err != nil {
-		return 0, 0, err
+	if g.clockSequenceErr != nil {
+		return 0, 0, g.clockSequenceErr
 	}
 
 	g.storageMutex.Lock()
@@ -613,24 +619,23 @@ func (g *Gen) getClockSequence(atTime time.Time) (uint64, uint16, error) {
 
 // Returns the hardware address.
 func (g *Gen) getHardwareAddr() ([]byte, error) {
-	var err error
 	g.hardwareAddrOnce.Do(func() {
 		var hwAddr net.HardwareAddr
-		if hwAddr, err = g.hwAddrFunc(); err == nil {
+		if hwAddr, g.hardwareAddrErr = g.hwAddrFunc(); g.hardwareAddrErr == nil {
 			copy(g.hardwareAddr[:], hwAddr)
 			return
 		}
 
 		// Initialize hardwareAddr randomly in case
 		// of real network interfaces absence.
-		if _, err = io.ReadFull(g.rand, g.hardwareAddr[:]); err != nil {
+		if _, g.hardwareAddrErr = io.ReadFull(g.rand, g.hardwareAddr[:]); g.hardwareAddrErr != nil {
 			return
 		}
 		// Set multicast bit as recommended by RFC-9562
 		g.hardwareAddr[0] |= 0x01
 	})
-	if err != nil {
-		return []byte{}, err
+	if g.hardwareAddrErr != nil {
+		return []byte{}, g.hardwareAddrErr
 	}
 	return g.hardwareAddr[:], nil
 }

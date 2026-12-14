@@ -1843,3 +1843,48 @@ func makeTestNewV8InvalidLength() func(t *testing.T) {
 		}
 	}
 }
+
+// alwaysFailReader fails every Read with the same error.
+type alwaysFailReader struct{ err error }
+
+func (r alwaysFailReader) Read([]byte) (int, error) { return 0, r.err }
+
+// A failing random source must keep failing the clock-sequence initialization
+// on every call, not just the first. sync.Once runs its callback only once, so
+// a local error variable would be forgotten on later calls and a failed
+// generator would silently start producing zeroed, colliding UUIDs.
+func TestNewV1AtTimePersistentRandFailure(t *testing.T) {
+	boom := errors.New("entropy unavailable")
+	g := NewGenWithOptions(
+		WithRandomReader(alwaysFailReader{err: boom}),
+		WithHWAddrFunc(func() (net.HardwareAddr, error) {
+			return net.HardwareAddr{1, 2, 3, 4, 5, 6}, nil
+		}),
+	)
+	at := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	for i := 1; i <= 3; i++ {
+		id, err := g.NewV1AtTime(at)
+		if !errors.Is(err, boom) {
+			t.Fatalf("call %d: uuid=%s err=%v, want entropy error on every call", i, id, err)
+		}
+	}
+}
+
+// A failing hardware-address lookup that also cannot be rescued from the
+// random source must keep failing on every call.
+func TestNewV1AtTimePersistentHWAddrFailure(t *testing.T) {
+	boom := errors.New("entropy unavailable")
+	g := NewGenWithOptions(
+		WithRandomReader(alwaysFailReader{err: boom}),
+		WithHWAddrFunc(func() (net.HardwareAddr, error) {
+			return nil, errors.New("no hw address")
+		}),
+	)
+	at := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	for i := 1; i <= 3; i++ {
+		id, err := g.NewV1AtTime(at)
+		if err == nil {
+			t.Fatalf("call %d: uuid=%s err=nil, want error on every call", i, id)
+		}
+	}
+}
