@@ -21,7 +21,10 @@
 
 package uuid
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // FromBytes returns a UUID generated from the raw byte slice input.
 // It will return an error if the slice isn't 16 bytes long.
@@ -143,6 +146,16 @@ func FromStringOrNil(input string) UUID {
 	return uuid
 }
 
+// AppendText implements encoding.TextAppender by appending the canonical
+// string representation of u to dst.
+func (u UUID) AppendText(dst []byte) ([]byte, error) {
+	start := len(dst)
+	dst = slices.Grow(dst, 36)
+	dst = dst[:start+36]
+	encodeCanonical(dst[start:], u)
+	return dst, nil
+}
+
 // MarshalText implements the encoding.TextMarshaler interface.
 // The encoding is the same as returned by the String() method.
 func (u UUID) MarshalText() ([]byte, error) {
@@ -187,6 +200,12 @@ func (u UUID) MarshalText() ([]byte, error) {
 // The function delegates validation to internal parseBytes().
 func (u *UUID) UnmarshalText(b []byte) error {
 	return parseBytes(b, u)
+}
+
+// AppendBinary implements encoding.BinaryAppender by appending the 16 raw
+// bytes of u to dst.
+func (u UUID) AppendBinary(dst []byte) ([]byte, error) {
+	return append(dst, u[:]...), nil
 }
 
 // MarshalBinary implements the encoding.BinaryMarshaler interface.
