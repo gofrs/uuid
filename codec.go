@@ -21,7 +21,10 @@
 
 package uuid
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // FromBytes returns a UUID generated from the raw byte slice input.
 // It will return an error if the slice isn't 16 bytes long.
@@ -147,7 +150,8 @@ func FromStringOrNil(input string) UUID {
 // string representation of u to dst.
 func (u UUID) AppendText(dst []byte) ([]byte, error) {
 	start := len(dst)
-	dst = append(dst, make([]byte, 36)...)
+	dst = slices.Grow(dst, 36)
+	dst = dst[:start+36]
 	encodeCanonical(dst[start:], u)
 	return dst, nil
 }
