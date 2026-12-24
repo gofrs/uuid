@@ -268,11 +268,20 @@ func (u UUID) Format(f fmt.State, c rune) {
 		fmt.Fprintf(f, "%#v", [Size]byte(u))
 		return
 	}
-	if c == 'v' || c == 's' || c == 'q' {
-		_, hasWidth := f.Width()
-		_, hasPrecision := f.Precision()
-		if hasWidth || hasPrecision {
+	_, hasWidth := f.Width()
+	_, hasPrecision := f.Precision()
+	if hasWidth || hasPrecision {
+		switch c {
+		case 'v', 's', 'q':
 			_, _ = fmt.Fprintf(f, fmt.FormatString(f, c), u.String())
+			return
+		case 'S':
+			b, _ := u.MarshalText()
+			toUpperHex(b)
+			_, _ = fmt.Fprintf(f, fmt.FormatString(f, 's'), b)
+			return
+		case 'x', 'X':
+			_, _ = fmt.Fprintf(f, fmt.FormatString(f, c), u[:])
 			return
 		}
 	}
