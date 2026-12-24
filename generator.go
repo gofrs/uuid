@@ -65,7 +65,10 @@ func NewV1() (UUID, error) {
 	return DefaultGenerator.NewV1()
 }
 
-// NewV1 returns a UUID based on the provided timestamp and MAC address.
+// NewV1 returns a UUID based on the provided timestamp and MAC address. The
+// timestamp is rounded down to 100ns and must lie between 1582-10-15 00:00:00
+// and 5236-03-31 21:21:00.6846975 UTC. Any other time returns
+// ErrTimestampOutOfRange.
 func NewV1AtTime(atTime time.Time) (UUID, error) {
 	return DefaultGenerator.NewV1AtTime(atTime)
 }
@@ -94,7 +97,8 @@ func NewV6() (UUID, error) {
 
 // NewV6 returns a k-sortable UUID based on the provided timestamp and 48 bits of
 // pseudorandom data. The timestamp in a V6 UUID is the same as V1, with the bit
-// order being adjusted to allow the UUID to be k-sortable.
+// order being adjusted to allow the UUID to be k-sortable. A time outside the
+// range given for NewV1AtTime returns ErrTimestampOutOfRange.
 func NewV6AtTime(atTime time.Time) (UUID, error) {
 	return DefaultGenerator.NewV6AtTime(atTime)
 }
@@ -296,6 +300,7 @@ func (g *Gen) NewV1() (UUID, error) {
 }
 
 // NewV1AtTime returns a UUID based on the provided timestamp and current MAC address.
+// See the package-level NewV1AtTime for the range of the timestamp field.
 func (g *Gen) NewV1AtTime(atTime time.Time) (UUID, error) {
 	u := UUID{}
 
@@ -367,7 +372,8 @@ func (g *Gen) NewV6() (UUID, error) {
 
 // NewV6 returns a k-sortable UUID based on the provided timestamp and 48 bits of
 // pseudorandom data. The timestamp in a V6 UUID is the same as V1, with the bit
-// order being adjusted to allow the UUID to be k-sortable.
+// order being adjusted to allow the UUID to be k-sortable. See the package-level
+// NewV1AtTime for the range of the timestamp field.
 func (g *Gen) NewV6AtTime(atTime time.Time) (UUID, error) {
 	/* https://datatracker.ietf.org/doc/html/rfc9562#name-uuid-version-6
 	    0                   1                   2                   3
@@ -602,7 +608,10 @@ func (g *Gen) getClockSequence(atTime time.Time) (uint64, uint16, error) {
 	g.storageMutex.Lock()
 	defer g.storageMutex.Unlock()
 
-	timeNow := g.getEpoch(atTime)
+	timeNow, err := g.getEpoch(atTime)
+	if err != nil {
+		return 0, 0, err
+	}
 	// Clock didn't change since last UUID generation.
 	// Should increase clock sequence.
 	if timeNow <= g.lastTime {
@@ -637,9 +646,21 @@ func (g *Gen) getHardwareAddr() ([]byte, error) {
 }
 
 // Returns the difference between UUID epoch (October 15, 1582)
-// and the provided time in 100-nanosecond intervals.
-func (g *Gen) getEpoch(atTime time.Time) uint64 {
-	return epochStart + uint64(atTime.UnixNano()/100)
+// and the provided time in 100-nanosecond intervals, or
+// ErrTimestampOutOfRange if the 60-bit timestamp field cannot hold it.
+//
+// time.Time.UnixNano is undefined outside 1678-2262, while the field holds the
+// years 1582 to 5236, so this counts from the seconds instead.
+func (g *Gen) getEpoch(atTime time.Time) (uint64, error) {
+	const maxTimestamp = 1<<60 - 1
+
+	sec := atTime.Unix() + epochStart/_100nsPerSecond
+	timestamp := uint64(sec*_100nsPerSecond + int64(atTime.Nanosecond())/100)
+	// The seconds are checked too, since the multiplication can overflow.
+	if sec < 0 || sec > maxTimestamp/_100nsPerSecond || timestamp > maxTimestamp {
+		return 0, ErrTimestampOutOfRange
+	}
+	return timestamp, nil
 }
 
 var netInterfaces = net.Interfaces

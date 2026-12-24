@@ -32,6 +32,10 @@ const (
 	// ErrTypeConvertError is returned for type conversion operation fails.
 	ErrTypeConvertError = Error("uuid: cannot convert")
 
+	// ErrTimestampOutOfRange is returned when the timestamp field of a V1 or V6
+	// UUID cannot hold the requested time.
+	ErrTimestampOutOfRange = Error("uuid: time is out of range for a V1 or V6 timestamp")
+
 	// ErrInvalidVersion indicates an unsupported or invalid UUID version.
 	ErrInvalidVersion = Error("uuid:")
 
