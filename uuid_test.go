@@ -196,6 +196,19 @@ func testUUIDFormatStringOptions(t *testing.T) {
 	}
 }
 
+func TestUUIDFormatHexOptions(t *testing.T) {
+	u := Must(FromString("abcdef12-90ab-cdef-1234-567890abcdef"))
+	for _, format := range []string{"%36x", "%-36X", "%.4x", "%12.4X"} {
+		if got, want := fmt.Sprintf(format, u), fmt.Sprintf(format, u[:]); got != want {
+			t.Errorf("Format(%q) = %q, want %q", format, got, want)
+		}
+	}
+	format := "%10.8S"
+	if got := fmt.Sprintf(format, u); got != "  ABCDEF12" {
+		t.Errorf("Format(%q) = %q, want %q", format, got, "  ABCDEF12")
+	}
+}
+
 func TestMust(t *testing.T) {
 	sentinel := fmt.Errorf("uuid: sentinel error")
 	defer func() {
