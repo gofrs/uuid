@@ -57,6 +57,7 @@ func testNewV1(t *testing.T) {
 	t.Run("MissingNetworkFaultyRandWithOptions", testNewV1MissingNetworkFaultyRandWithOptions)
 	t.Run("AtSpecificTime", testNewV1AtTime)
 	t.Run("AtTimeOutsideUnixNanoRange", testNewV1AtTimeOutsideUnixNanoRange)
+	t.Run("AfterTimestampOutOfRange", testNewV1AfterTimestampOutOfRange)
 	t.Run("FaultyRandAtTimeRepeated", testNewV1FaultyRandAtTimeRepeated)
 	t.Run("MissingNetworkFaultyRandAtTimeRepeated", testNewV1MissingNetworkFaultyRandAtTimeRepeated)
 }
@@ -280,24 +281,52 @@ func testNewV6AtTimeOutsideUnixNanoRange(t *testing.T) {
 }
 
 // testAtTimeOutsideUnixNanoRange covers times outside what time.Time.UnixNano is
-// defined for. The 60-bit timestamp field reaches the year 5236, so those
-// instants are representable and must come back unchanged; only a time the field
-// itself cannot hold is pinned to the nearest end, as NewV7AtTime does.
+// defined for. The 60-bit timestamp field reaches from 1582 to the year 5236, so
+// those instants are representable and must come back rounded down to 100ns, like
+// any other; only a time the field itself cannot hold is an error.
 func testAtTimeOutsideUnixNanoRange(t *testing.T, gen func(time.Time) (UUID, error), timestamp func(UUID) (Timestamp, error)) {
 	for _, tt := range []struct {
-		name   string
-		atTime time.Time
-		want   time.Time
+		name    string
+		atTime  time.Time
+		want    time.Time
+		wantErr error
 	}{
 		{
+			// So far away that the count of 100ns intervals overflows and falls
+			// back into the range, as in FarPastTimestampRange.
+			name:    "FarBeforeTimestampRange",
+			atTime:  time.Date(-56500, 1, 1, 0, 0, 0, 0, time.UTC),
+			wantErr: ErrTimestampOutOfRange,
+		},
+		{
+			name:    "ZeroTime",
+			atTime:  time.Time{},
+			wantErr: ErrTimestampOutOfRange,
+		},
+		{
+			name:    "JustBeforeTimestampRange",
+			atTime:  time.Date(1582, 10, 14, 23, 59, 59, 999999999, time.UTC),
+			wantErr: ErrTimestampOutOfRange,
+		},
+		{
+			name:   "FirstInstantTheFieldCanHold",
+			atTime: time.Date(1582, 10, 15, 0, 0, 0, 0, time.UTC),
+			want:   time.Date(1582, 10, 15, 0, 0, 0, 0, time.UTC),
+		},
+		{
+			name:   "JustBeforeUnixEpoch",
+			atTime: time.Date(1969, 12, 31, 23, 59, 59, 999999999, time.UTC),
+			want:   time.Date(1969, 12, 31, 23, 59, 59, 999999900, time.UTC),
+		},
+		{
 			name:   "LastInstantUnixNanoCanHold",
-			atTime: time.Date(2262, 4, 11, 23, 47, 16, 0, time.UTC),
-			want:   time.Date(2262, 4, 11, 23, 47, 16, 0, time.UTC),
+			atTime: time.Date(2262, 4, 11, 23, 47, 16, 854775807, time.UTC),
+			want:   time.Date(2262, 4, 11, 23, 47, 16, 854775800, time.UTC),
 		},
 		{
 			name:   "OnePastUnixNanoRange",
-			atTime: time.Date(2262, 4, 11, 23, 47, 17, 0, time.UTC),
-			want:   time.Date(2262, 4, 11, 23, 47, 17, 0, time.UTC),
+			atTime: time.Date(2262, 4, 11, 23, 47, 16, 854775808, time.UTC),
+			want:   time.Date(2262, 4, 11, 23, 47, 16, 854775800, time.UTC),
 		},
 		{
 			name:   "WellPastUnixNanoRange",
@@ -306,24 +335,30 @@ func testAtTimeOutsideUnixNanoRange(t *testing.T, gen func(time.Time) (UUID, err
 		},
 		{
 			name:   "LastInstantTheFieldCanHold",
-			atTime: time.Date(5236, 3, 31, 21, 21, 0, 684697500, time.UTC),
+			atTime: time.Date(5236, 3, 31, 21, 21, 0, 684697599, time.UTC),
 			want:   time.Date(5236, 3, 31, 21, 21, 0, 684697500, time.UTC),
 		},
 		{
-			name:   "PastTimestampRange",
-			atTime: time.Date(6000, 1, 1, 0, 0, 0, 0, time.UTC),
-			want:   time.Date(5236, 3, 31, 21, 21, 0, 684697500, time.UTC),
+			name:    "JustPastTimestampRange",
+			atTime:  time.Date(5236, 3, 31, 21, 21, 0, 684697600, time.UTC),
+			wantErr: ErrTimestampOutOfRange,
 		},
 		{
-			name:   "BeforeTimestampRange",
-			atTime: time.Date(1000, 1, 1, 0, 0, 0, 0, time.UTC),
-			want:   time.Date(1582, 10, 15, 0, 0, 0, 0, time.UTC),
+			name:    "FarPastTimestampRange",
+			atTime:  time.Date(61000, 1, 1, 0, 0, 0, 0, time.UTC),
+			wantErr: ErrTimestampOutOfRange,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			u, err := gen(tt.atTime)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("got %v, %v, want error %v", u, err, tt.wantErr)
+			}
 			if err != nil {
-				t.Fatal(err)
+				if u != Nil {
+					t.Errorf("got %v on error, want Nil", u)
+				}
+				return
 			}
 			ts, err := timestamp(u)
 			if err != nil {
@@ -337,6 +372,28 @@ func testAtTimeOutsideUnixNanoRange(t *testing.T, gen func(time.Time) (UUID, err
 				t.Errorf("got %v, want %v (drift %v)", got.UTC(), tt.want.UTC(), got.UTC().Sub(tt.want.UTC()))
 			}
 		})
+	}
+}
+
+// A failed call must not reset the last timestamp, or the next one would repeat a
+// UUID.
+func testNewV1AfterTimestampOutOfRange(t *testing.T) {
+	g := NewGen()
+	atTime := time.Date(2020, 1, 2, 3, 4, 5, 6, time.UTC)
+
+	u1, err := g.NewV1AtTime(atTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.NewV1AtTime(time.Time{}); !errors.Is(err, ErrTimestampOutOfRange) {
+		t.Fatalf("got error %v, want %v", err, ErrTimestampOutOfRange)
+	}
+	u2, err := g.NewV1AtTime(atTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u1 == u2 {
+		t.Errorf("generated identical UUIDs across calls: %v", u1)
 	}
 }
 
