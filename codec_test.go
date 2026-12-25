@@ -253,7 +253,9 @@ func TestAppend(t *testing.T) {
 		{"Binary", binary.AppendBinary, codecTestData},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, dst := range [][]byte{nil, []byte("id="), make([]byte, 3, 3+len(tc.want))} {
+			oneShort := make([]byte, 3, 3+len(tc.want)-1)
+			copy(oneShort, "id=")
+			for _, dst := range [][]byte{nil, []byte("id="), oneShort, make([]byte, 3, 3+len(tc.want))} {
 				want := append(bytes.Clone(dst), tc.want...)
 				got, err := tc.encode(dst)
 				if err != nil {
