@@ -125,12 +125,14 @@ func parseBytes(b []byte, u *UUID) error {
 
 // Parse parses the UUID stored in the string text. Parsing and supported
 // formats are the same as UnmarshalText.
+// On error, the receiver is unchanged.
 func (u *UUID) Parse(s string) error {
 	return parseBytes([]byte(s), u)
 }
 
 // FromString returns a UUID parsed from the input string.
 // Input is expected in a form accepted by UnmarshalText.
+// On error, FromString returns Nil.
 func FromString(text string) (UUID, error) {
 	var u UUID
 	err := u.Parse(text)
@@ -189,6 +191,7 @@ func (u UUID) MarshalText() ([]byte, error) {
 //	uuid      := canonical | hashlike | braced | urn
 //
 // The function delegates validation to internal parseBytes().
+// On error, the receiver is unchanged.
 func (u *UUID) UnmarshalText(b []byte) error {
 	return parseBytes(b, u)
 }
