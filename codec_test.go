@@ -151,6 +151,10 @@ var invalidFromStringInputs = []string{
 
 	// invalid hex
 	"6ba7b8109dad11d180b400c04fd430q8",
+	"ffffffff-ffff-ffff-ffff-fffffffffffz",
+	"fffffffffffffffffffffffffffffffz",
+	"{6ba7b810-9dad-11d1-80b4-00c04fd430cz}",
+	"urn:uuid:6ba7b810-9dad-11d1-80b4-00c04fd430cz",
 
 	// long
 	"6ba7b810-9dad-11d1-80b4-00c04fd430c8=",
@@ -219,10 +223,13 @@ func TestUnmarshalText(t *testing.T) {
 	})
 	t.Run("Invalid", func(t *testing.T) {
 		for _, s := range invalidFromStringInputs {
-			var u UUID
+			u := codecTestUUID
 			err := u.UnmarshalText([]byte(s))
 			if err == nil {
-				t.Errorf("FromBytes(%q): want err != nil, got %v", s, u)
+				t.Errorf("UnmarshalText(%q): want err != nil, got %v", s, u)
+			}
+			if u != codecTestUUID {
+				t.Errorf("UnmarshalText(%q) modified receiver: got %v, want %v", s, u, codecTestUUID)
 			}
 		}
 	})
