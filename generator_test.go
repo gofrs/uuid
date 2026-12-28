@@ -1885,3 +1885,28 @@ func makeTestNewV8InvalidLength() func(t *testing.T) {
 		}
 	}
 }
+
+// Generating more V1 UUIDs at one timestamp than the 14-bit clock sequence
+// can distinguish must not repeat a UUID: the sequence wraps after 16384
+// values, so the timestamp has to move forward instead.
+func TestNewV1AtTimeClockSequenceExhaustion(t *testing.T) {
+	g := NewGenWithOptions(
+		WithHWAddrFunc(func() (net.HardwareAddr, error) {
+			return net.HardwareAddr{0, 1, 2, 3, 4, 5}, nil
+		}),
+		WithRandomReader(bytes.NewReader(make([]byte, 100))),
+	)
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	seen := make(map[UUID]struct{}, 20000)
+	for i := 0; i < 20000; i++ {
+		u, err := g.NewV1AtTime(at)
+		if err != nil {
+			t.Fatalf("NewV1AtTime #%d: %v", i, err)
+		}
+		if _, dup := seen[u]; dup {
+			t.Fatalf("NewV1AtTime #%d repeated UUID %s", i, u)
+		}
+		seen[u] = struct{}{}
+	}
+}

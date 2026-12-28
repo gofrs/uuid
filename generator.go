@@ -184,7 +184,16 @@ type Gen struct {
 	hwAddrFunc    HWAddrFunc
 	lastTime      uint64
 	clockSequence uint16
-	hardwareAddr  [6]byte
+	// clockSeqStart is the 14-bit clock sequence first used at lastTime, so
+	// exhaustion of the sequence at one timestamp can be detected.
+	clockSeqStart uint16
+	lastTimeSet   bool
+	// seqExhausted records that a timestamp's clock sequence ran out and
+	// the timestamp was moved forward; from then on returned timestamps
+	// never go backwards, since every sequence value at the exhausted
+	// timestamp has already been used.
+	seqExhausted bool
+	hardwareAddr [6]byte
 
 	// V7 keeps its own counter state, separate from the V1/V6 clock sequence:
 	// the two measure time in different units and the counters have different
@@ -603,12 +612,34 @@ func (g *Gen) getClockSequence(atTime time.Time) (uint64, uint16, error) {
 	defer g.storageMutex.Unlock()
 
 	timeNow := g.getEpoch(atTime)
-	// Clock didn't change since last UUID generation.
-	// Should increase clock sequence.
-	if timeNow <= g.lastTime {
+	if g.seqExhausted && timeNow < g.lastTime {
+		timeNow = g.lastTime
+	}
+	switch {
+	case !g.lastTimeSet || timeNow != g.lastTime:
+		// A new timestamp: the clock sequence starts a fresh cycle here.
+		// A backwards-moving clock also lands here, as before, with the
+		// sequence incremented to distinguish the repeated timestamps.
+		if g.lastTimeSet && timeNow < g.lastTime {
+			g.clockSequence++
+		}
+		g.clockSeqStart = g.clockSequence & 0x3fff
+	case timeNow == g.lastTime:
+		// Clock didn't change since last UUID generation.
+		// Should increase clock sequence.
 		g.clockSequence++
+		if g.clockSequence&0x3fff == g.clockSeqStart {
+			// All 16384 clock sequence values have been used at this
+			// timestamp; reusing the first would repeat a UUID, so move
+			// the timestamp forward one 100ns tick, as the V7 counter
+			// rollover does, and start a fresh cycle there.
+			timeNow = g.lastTime + 1
+			g.clockSeqStart = g.clockSequence & 0x3fff
+			g.seqExhausted = true
+		}
 	}
 	g.lastTime = timeNow
+	g.lastTimeSet = true
 
 	return timeNow, g.clockSequence, nil
 }
